@@ -23,6 +23,7 @@ class GroupInformation(TypedDict):
     group_class_text: str
     group_tags: list[str]
     group_member_num: int
+    union_group_openid: NotRequired[str]
 
 
 class GroupMember(TypedDict):

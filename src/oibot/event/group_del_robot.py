@@ -13,6 +13,10 @@ class GroupDelRobotEvent(Event):
     op_member_openid: str
 
     @cached_property
+    def union_group_openid(self) -> str | None:
+        return self.ctx["d"].get("union_group_openid")
+
+    @cached_property
     def openid(self) -> str:
         return self.op_member_openid
 

@@ -35,7 +35,7 @@ in a small, typed interface.
   - [Message recall and interactions](#message-recall-and-interactions)
   - [Group management](#group-management)
   - [Group join approval strategies](#group-join-approval-strategies)
-  - [Bot information and guilds](#bot-information-and-guilds)
+  - [Bot, user, and guild information](#bot-user-and-guild-information)
   - [Menus](#menus)
   - [Panels](#panels)
   - [Access tokens and raw requests](#access-tokens-and-raw-requests)
@@ -818,12 +818,13 @@ instead of their numeric wire values.
 contain `remain_msg_len`.
 
 The high-level media path deep-copies the message before replacing its media
-descriptor, so a builder can be reused safely. Recent supported incoming
-events populate a bounded quota pool. When `send_raw_user_message(...)` or
-`send_raw_group_message(...)` receives no `msg_id` or `event_id`, it can acquire
-a valid identifier and sequence number from that pool. Local limiters apply
-application-, user-, and group-scoped backpressure; platform-side limits and
-errors still remain authoritative.
+descriptor, so a builder can be reused safely. Supported incoming events
+populate a bounded local quota pool. Each entry starts with five reply
+sequence numbers and expires 30 minutes after the event timestamp. When
+`send_raw_user_message(...)` or `send_raw_group_message(...)` receives no
+`msg_id` or `event_id`, it can acquire an available identifier and sequence
+number from that pool. Local limiters apply application-, user-, and
+group-scoped backpressure. The QQ Bot platform applies its own reply limits.
 
 ### Rich media uploads
 
@@ -952,7 +953,7 @@ returns `None`.
 
 | Method | Behavior and return value |
 | --- | --- |
-| `get_group_info(*, group_openid)` | Returns `GroupInformation` with the open ID, name, memo, class, tags, and member count. |
+| `get_group_info(*, group_openid)` | Returns `GroupInformation` with the open ID, name, memo, class, tags, member count, and optional `union_group_openid` for cross-app association. |
 | `get_group_bot_state(*, group_openid)` | Returns `BotState` with the bot member ID, join time, proactive-message permission, receive setting, and member role. |
 | `get_group_members(*, group_openid, cursor=None)` | Returns up to 30 `GroupMember` records and the next pagination cursor. |
 | `get_group_member(*, group_openid, member_openid)` | Returns one `GroupMember` with its role, join time, bot flag, and optional union open ID. |
@@ -989,13 +990,22 @@ message or question-and-answer list. The corresponding
 `op="add"` or `"del"` and optional `group_openids` or numeric `group_ids`.
 Strategy state uses `"on"` or `"off"`.
 
-### Bot information and guilds
+### Bot, user, and guild information
 
 | Method | Behavior and return value |
 | --- | --- |
 | `get_bot_information()` | Returns `BotInformation`: ID, username, avatar, bot flag, and optional union IDs, share URL, and welcome message. |
+| `get_user_info(*, openid)` | Returns `UserInformation` with `username`, `avatar`, `allow_proactive_msg`, and optional `union_openid`. |
 | `get_bot_guilds(*, before=None, after=None, limit=None)` | Returns guild records with ownership, membership, capacity, description, and join-time data. Use `before` or `after` for pagination. |
 | `generate_url_link(*, callback_data=None)` | Returns `URLLinkResponse` with the generated share link in `response["data"]["url"]`. Optional `callback_data` supports up to 32 characters. |
+
+The user must be a friend of the bot. OiBot limits user information requests
+to 10 per second per application.
+
+```python
+user = await bot.get_user_info(openid="USER_OPENID")
+username = user["username"]
+```
 
 ```python
 response = await bot.generate_url_link(callback_data="invite")
@@ -1095,7 +1105,17 @@ their concrete modules:
 
 Message-event authors, attachments, mentions, message scenes, Ark payloads, and
 nested message elements are immutable dataclasses returned by cached
-properties. `ArkData.ark_type` supports `"tuwen"`, `"feed"`, `"miniapp"`, `"map"`,
+properties. C2C authors expose optional `username`, `avatar`, and
+`union_openid`. Group message authors, including authors in nested message
+elements, expose optional `member_nickname` and `avatar`. Group mentions also
+expose optional `member_nickname`.
+
+Both group message events, the robot join and leave events, and the member
+add and remove events expose `union_group_openid`. The property returns
+`None` when the field is absent. When a third-party application is bound,
+this field can identify the same group across applications.
+
+`ArkData.ark_type` supports `"tuwen"`, `"feed"`, `"miniapp"`, `"map"`,
 `"contact_card"`, `"video_share"`, `"music_together"`, and `"picture"` for C2C,
 at-mention, and full-group-message events, including nested group message
 elements. Interaction payloads use the same pattern. Lifecycle-event
