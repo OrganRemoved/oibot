@@ -25,7 +25,9 @@ class C2CMessageCreateEvent(Event):
     class Author:
         id: str
         user_openid: str
-        union_openid: str
+        union_openid: str | None = None
+        username: str | None = None
+        avatar: str | None = None
 
     @dataclass(frozen=True, slots=True)
     class Attachment:
@@ -78,7 +80,9 @@ class C2CMessageCreateEvent(Event):
         return self.Author(
             id=author["id"],
             user_openid=author["user_openid"],
-            union_openid=author["union_openid"],
+            union_openid=author.get("union_openid"),
+            username=author.get("username"),
+            avatar=author.get("avatar"),
         )
 
     @cached_property

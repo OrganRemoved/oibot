@@ -38,6 +38,8 @@ class GroupMessageCreateEvent(Event):
         union_openid: str | None = None
         union_user_account: str | None = None
         user_openid: str | None = None
+        member_nickname: str | None = None
+        avatar: str | None = None
 
     @dataclass(frozen=True, slots=True)
     class Attachment:
@@ -59,6 +61,7 @@ class GroupMessageCreateEvent(Event):
         scope: str
         is_you: bool
         member_role: Literal["owner", "admin", "member"]
+        member_nickname: str | None = None
 
     @dataclass(frozen=True, slots=True)
     class MessageScene:
@@ -112,6 +115,10 @@ class GroupMessageCreateEvent(Event):
     message_type: MessageType
 
     @cached_property
+    def union_group_openid(self) -> str | None:
+        return self.ctx["d"].get("union_group_openid")
+
+    @cached_property
     def author(self) -> Author:
         author = self.ctx["d"]["author"]
 
@@ -124,6 +131,8 @@ class GroupMessageCreateEvent(Event):
             union_openid=author.get("union_openid"),
             union_user_account=author.get("union_user_account"),
             user_openid=author.get("user_openid"),
+            member_nickname=author.get("member_nickname"),
+            avatar=author.get("avatar"),
         )
 
     @cached_property
@@ -153,6 +162,7 @@ class GroupMessageCreateEvent(Event):
                 scope=mention["scope"],
                 is_you=mention["is_you"],
                 member_role=mention["member_role"],
+                member_nickname=mention.get("member_nickname"),
             )
             for mention in self.ctx["d"].get("mentions", [])
         ]
@@ -208,6 +218,8 @@ class GroupMessageCreateEvent(Event):
                             union_openid=author.get("union_openid"),
                             union_user_account=author.get("union_user_account"),
                             user_openid=author.get("user_openid"),
+                            member_nickname=author.get("member_nickname"),
+                            avatar=author.get("avatar"),
                         )
                         if (author := element.get("author"))
                         else None

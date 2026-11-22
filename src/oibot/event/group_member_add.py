@@ -14,6 +14,10 @@ class GroupMemberAddEvent(Event):
     member_openid: str
 
     @cached_property
+    def union_group_openid(self) -> str | None:
+        return self.ctx["d"].get("union_group_openid")
+
+    @cached_property
     def timestamp(self) -> datetime:
         return datetime.fromtimestamp(self.ctx["d"]["timestamp"])
 

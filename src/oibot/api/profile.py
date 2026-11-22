@@ -19,6 +19,13 @@ class BotInformation(TypedDict):
     welcome_msg: NotRequired[str]
 
 
+class UserInformation(TypedDict):
+    username: str
+    avatar: str
+    allow_proactive_msg: bool
+    union_openid: NotRequired[str]
+
+
 class GuildInformation(TypedDict):
     id: str
     name: str
@@ -67,3 +74,7 @@ class ProfileMixin:
     @sliding_window_rate_limit(limit=50, window=timedelta(seconds=1))
     async def get_bot_information(self: OiBot) -> BotInformation:
         return await self(HTTPMethod.GET, "/users/@me")
+
+    @sliding_window_rate_limit(limit=10, window=timedelta(seconds=1))
+    async def get_user_info(self: OiBot, *, openid: str) -> UserInformation:
+        return await self(HTTPMethod.GET, f"/v2/users/{openid}/info")
