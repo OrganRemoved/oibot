@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import timedelta
 from enum import IntEnum, IntFlag
 from http import HTTPMethod
 from typing import TYPE_CHECKING, Any, TypedDict
@@ -113,7 +114,7 @@ class WebSocketMixin:
 
                 await runner.cleanup()
 
-    @sliding_window_rate_limit(limit=50, window=1)
+    @sliding_window_rate_limit(limit=2, window=timedelta(minutes=1))
     async def get_gateway(self: OiBot) -> Gateway:
         return await self(HTTPMethod.GET, "/gateway")
 

@@ -54,14 +54,14 @@ class GroupAtMessageCreateEvent(Event):
 
     @dataclass(frozen=True, slots=True)
     class Mention:
-        id: str
+        id: str | None
         username: str
-        bot: bool
-        member_openid: str
-        scope: str
+        bot: bool | None
+        member_openid: str | None
+        scope: Literal["single", "all"]
         is_you: bool
-        member_role: Literal["owner", "admin", "member"]
-        member_nickname: str | None = None
+        member_role: Literal["owner", "admin", "member"] | None
+        member_nickname: str | None
 
     @dataclass(frozen=True, slots=True)
     class MessageScene:
@@ -155,13 +155,13 @@ class GroupAtMessageCreateEvent(Event):
     def mentions(self) -> list[Mention]:
         return [
             self.Mention(
-                id=mention["id"],
+                id=mention.get("id"),
                 username=mention["username"],
-                bot=mention["bot"],
-                member_openid=mention["member_openid"],
+                bot=mention.get("bot"),
+                member_openid=mention.get("member_openid"),
                 scope=mention["scope"],
                 is_you=mention["is_you"],
-                member_role=mention["member_role"],
+                member_role=mention.get("member_role"),
                 member_nickname=mention.get("member_nickname"),
             )
             for mention in self.ctx["d"].get("mentions", [])

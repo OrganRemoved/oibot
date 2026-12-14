@@ -19,7 +19,7 @@ def sliding_window_rate_limit[**P, R](
     *,
     key: str | None = None,
     limit: int = 60,
-    window: float | timedelta = timedelta(seconds=60),
+    window: float | timedelta = timedelta(seconds=1),
 ) -> Callable[
     [Callable[Concatenate[Any, P], Awaitable[R]]],
     Callable[Concatenate[Any, P], Awaitable[R]],

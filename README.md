@@ -177,13 +177,18 @@ if __name__ == "__main__":
     ).websocket(intents=Intents.GROUP_AND_C2C_EVENT | Intents.INTERACTION)
 ```
 
-`GROUP_AND_C2C_EVENT` is the default. Add `INTERACTION` for callback buttons.
-Add `GROUP_MEMBER_EVENT` for group-member joins, departures, and join requests.
+`GROUP_AND_C2C_EVENT` is the default. It includes [events](#events) for changes
+to the bot's role, admin permissions, and messaging settings in a group.
+Add `INTERACTION` for callback buttons and `GROUP_MEMBER_EVENT` for group
+member joins, departures, and join requests.
 Join-request events require the bot to be a group administrator.
 Other flags include `GUILDS`, `GUILD_MEMBERS`, `GUILD_MESSAGES`,
 `GUILD_MESSAGE_REACTIONS`, `DIRECT_MESSAGE`, `OPEN_FORUMS_EVENT`,
 `AUDIO_OR_LIVE_CHANNEL_MEMBER`, `MESSAGE_AUDIT`, `FORUMS_EVENT`, `AUDIO_ACTION`,
 and `PUBLIC_GUILD_MESSAGES`.
+
+Before each connection attempt, the transport calls `get_gateway()` to obtain
+the WebSocket URL. OiBot limits these requests to 2 per minute per application.
 
 Both `webhook(...)` and `websocket(...)` are blocking entry points that own the
 bot HTTP-client lifecycle. Inside a running handler, use `event.bot` for API
@@ -604,9 +609,10 @@ asyncio.run(main())
 ```
 
 Access tokens are cached until shortly before expiry and fetched again on
-demand. The API methods also use local sliding-window limiters keyed by
-application and, where appropriate, by user or group. This provides
-backpressure without forcing every plugin to implement its own limiter.
+demand. API methods use local sliding-window limiters keyed by application
+and, where appropriate, by user or group. The `sliding_window_rate_limit(...)`
+decorator in [`oibot.api`](src/oibot/api/__init__.py) uses a one-second window
+by default. Each method specifies its own `limit` and `window`.
 
 ## API reference
 
@@ -814,17 +820,32 @@ instead of their numeric wire values.
 
 `StreamInputState.GENERATING` marks an in-progress stream and
 `StreamInputState.FINISHED` completes it. `MessageResponse` contains `id`,
-`timestamp`, and `ext_info.ref_idx`; `StreamMessageResponse` may additionally
-contain `remain_msg_len`.
+`timestamp`, and optional `ext_info`. When present, `ext_info` contains
+`ref_idx`. `StreamMessageResponse` may also contain `remain_msg_len`.
 
 The high-level media path deep-copies the message before replacing its media
-descriptor, so a builder can be reused safely. Supported incoming events
-populate a bounded local quota pool. Each entry starts with five reply
-sequence numbers and expires 30 minutes after the event timestamp. When
-`send_raw_user_message(...)` or `send_raw_group_message(...)` receives no
-`msg_id` or `event_id`, it can acquire an available identifier and sequence
-number from that pool. Local limiters apply application-, user-, and
-group-scoped backpressure. The QQ Bot platform applies its own reply limits.
+descriptor, so a builder can be reused safely.
+
+The local quota pool assigns 4 reply sequence numbers to each
+`C2C_MESSAGE_CREATE` event and 5 to every other event it tracks. Entries
+expire 30 minutes after the event timestamp. When neither `msg_id` nor
+`event_id` is supplied, `send_raw_user_message(...)` and
+`send_raw_group_message(...)` can take an identifier and sequence number from
+the pool. Setting `is_wakeup=True` skips this lookup.
+
+OiBot tracks these local limits separately for each method and application.
+The proactive limit applies when the outgoing request has neither `msg_id` nor
+`event_id`. The per-user and per-group limits include replies.
+
+| Method | All requests | Proactive requests | Per recipient |
+| --- | --- | --- | --- |
+| `send_raw_user_message(...)` | 100 per second | 10 per second | 20 per minute per user |
+| `stream_user_message(...)` | 50 per second | 10 per second | No local limit |
+| `send_raw_group_message(...)` | 100 per second | 60 per minute | 20 per minute per group |
+
+`send_user_message(...)` and `send_group_message(...)` use the corresponding
+raw send methods and share their limits. The QQ Bot platform applies its own
+reply limits.
 
 ### Rich media uploads
 
@@ -953,8 +974,9 @@ returns `None`.
 
 | Method | Behavior and return value |
 | --- | --- |
-| `get_group_info(*, group_openid)` | Returns `GroupInformation` with the open ID, name, memo, class, tags, member count, and optional `union_group_openid` for cross-app association. |
-| `get_group_bot_state(*, group_openid)` | Returns `BotState` with the bot member ID, join time, proactive-message permission, receive setting, and member role. |
+| `get_group_info(*, group_openid)` | Returns `GroupInformation` with the group open ID, name, memo, class, tags, member count, and `owner_openid`. The cross-app IDs `union_group_openid` and `owner_union_openid` are optional. |
+| `get_group_announces(*, group_openid, cursor=None, limit=None)` | Returns `GroupAnnouncementListResponse` with a list of `GroupAnnouncement` records in `announces` and a `next_cursor` for pagination. |
+| `get_group_bot_state(*, group_openid)` | Returns `BotState` with the bot member ID, join time, proactive-message permission, receive setting, member role, and `admin_permissions`. |
 | `get_group_members(*, group_openid, cursor=None)` | Returns up to 30 `GroupMember` records and the next pagination cursor. |
 | `get_group_member(*, group_openid, member_openid)` | Returns one `GroupMember` with its role, join time, bot flag, and optional union open ID. |
 | `remove_group_members(*, group_openid, member_openids, add_to_member_blacklist=False)` | Removes up to 20 members and optionally adds them to the group blacklist. |
@@ -964,6 +986,21 @@ returns `None`.
 | `update_group_member_blacklist(*, group_openid, op, member_openids)` | Adds or removes up to 20 users with `op="add"` or `"del"` and returns any failed open IDs. |
 | `get_group_restrict_chat_setting(*, group_openid)` | Returns the global mute rule and current member mute states. |
 | `set_group_restrict_chat_setting(*, group_openid, members=None)` | Applies member mute operations. Each `SetMemberMuteState` uses `op="add"`, `"update"`, or `"del"` plus `member_openid` and optional `mute_expire_at`. |
+
+OiBot limits `get_group_info(...)` and `get_group_announces(...)` separately
+to 30 requests per second per application.
+
+The [group announcement API](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html)
+uses a default page size of 10 and accepts a `limit` of up to 50.
+Announcements (`type="announcement"`) appear newest first. Joining instructions
+(`type="instruction"`), when present, appear at the top of the first page only.
+Pass `next_cursor` as `cursor` for the next page. An empty `next_cursor` marks
+the last page.
+
+Each `BotPermissionItem` in `admin_permissions` pairs a `permission` with
+`group_authorized`, which indicates whether the group owner granted it to the
+bot. The permissions are `remove_member`, `recall_others_message`, and
+`at_all_members`.
 
 A group member includes its open ID, username, role, bot flag, join time, and an
 optional union open ID. The QQ Bot platform currently exposes the five member
@@ -1100,15 +1137,22 @@ their concrete modules:
 | [`FriendAddEvent`](src/oibot/event/friend_add.py) / [`FriendDelEvent`](src/oibot/event/friend_del.py) | Friend open ID, typed author and timestamp; add events can `reply(Message)`. |
 | [`C2CMsgReceiveEvent`](src/oibot/event/c2c_msg_receive.py) / [`C2CMsgRejectEvent`](src/oibot/event/c2c_msg_reject.py) | C2C proactive-message permission state with open ID and timestamp; receive events can `reply(Message)`. |
 | [`GroupAddRobotEvent`](src/oibot/event/group_add_robot.py) / [`GroupDelRobotEvent`](src/oibot/event/group_del_robot.py) | Group robot lifecycle, group and operator IDs, and timestamp; add events can `reply(Message)`. |
+| [`GroupBotPermissionChangeEvent`](src/oibot/event/group_bot_permission_change.py) | Lists the admin permissions changed in one operation. Each item in `changes` has a `permission` and its new `enabled` state. |
+| [`GroupBotProactiveMsgChangeEvent`](src/oibot/event/group_bot_proactive_msg_change.py) | `previous_allow_proactive_msg` and `allow_proactive_msg` indicate whether the bot could send proactive messages before and after the change. |
+| [`GroupBotRecvScopeChangeEvent`](src/oibot/event/group_bot_recv_scope_change.py) | `previous_recv_msg_setting` and `recv_msg_setting` identify the old and new message scopes. Possible values are `"all"`, `"only_mention"`, and `"mention_and_context"`. |
 | [`GroupMemberAddEvent`](src/oibot/event/group_member_add.py) / [`GroupMemberRemoveEvent`](src/oibot/event/group_member_remove.py) | Group and member IDs plus timestamp; both can `reply(Message)`. |
+| [`GroupMemberRoleChangeEvent`](src/oibot/event/group_member_role_change.py) | Reports the bot's `previous_member_role` and `member_role` in the group, with a snapshot of `admin_permissions` when available. |
 | [`GroupMsgReceiveEvent`](src/oibot/event/group_msg_receive.py) / [`GroupMsgRejectEvent`](src/oibot/event/group_msg_reject.py) | Group proactive-message permission state, operator ID, and timestamp; both expose `reply(Message)`. |
 
 Message-event authors, attachments, mentions, message scenes, Ark payloads, and
 nested message elements are immutable dataclasses returned by cached
 properties. C2C authors expose optional `username`, `avatar`, and
 `union_openid`. Group message authors, including authors in nested message
-elements, expose optional `member_nickname` and `avatar`. Group mentions also
-expose optional `member_nickname`.
+elements, expose optional `member_nickname` and `avatar`.
+
+In both group message events, a mention's `scope` is `"single"` for one member
+or `"all"` for everyone. The fields `id`, `bot`, `member_openid`, `member_role`,
+and `member_nickname` are `None` when absent.
 
 Both group message events, the robot join and leave events, and the member
 add and remove events expose `union_group_openid`. The property returns

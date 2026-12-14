@@ -690,7 +690,7 @@ class ExtInfo(TypedDict):
 class MessageResponse(TypedDict):
     id: str
     timestamp: str
-    ext_info: ExtInfo
+    ext_info: NotRequired[ExtInfo]
 
 
 class StreamMessageResponse(MessageResponse):
@@ -700,40 +700,54 @@ class StreamMessageResponse(MessageResponse):
 class SendMessageMixin:
     @staticmethod
     def proactive_message_rate_limit[T, **P, R](
-        func: Callable[Concatenate[T, P], Awaitable[R]],
-    ) -> Callable[Concatenate[T, P], Awaitable[R]]:
-        limited_func = sliding_window_rate_limit(limit=60, window=timedelta(minutes=1))(
-            func
-        )
+        *,
+        limit: int = 60,
+        window: timedelta = timedelta(minutes=1),
+    ) -> Callable[
+        [Callable[Concatenate[T, P], Awaitable[R]]],
+        Callable[Concatenate[T, P], Awaitable[R]],
+    ]:
+        def decorator(
+            func: Callable[Concatenate[T, P], Awaitable[R]],
+        ) -> Callable[Concatenate[T, P], Awaitable[R]]:
+            limited_func = sliding_window_rate_limit(limit=limit, window=window)(func)
 
-        @wraps(func)
-        async def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> R:
-            if kwargs.get("msg_id") or kwargs.get("event_id"):
-                return await func(self, *args, **kwargs)
+            @wraps(func)
+            async def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> R:
+                if kwargs.get("msg_id") or kwargs.get("event_id"):
+                    return await func(self, *args, **kwargs)
 
-            return await limited_func(self, *args, **kwargs)
+                return await limited_func(self, *args, **kwargs)
 
-        return wrapper
+            return wrapper
+
+        return decorator
 
     @staticmethod
     def user_openid_rate_limit[T, **P, R](
-        func: Callable[Concatenate[T, P], Awaitable[R]],
-    ) -> Callable[Concatenate[T, P], Awaitable[R]]:
-        return sliding_window_rate_limit(
-            key="openid", limit=20, window=timedelta(minutes=1)
-        )(func)
+        *,
+        limit: int = 20,
+        window: timedelta = timedelta(minutes=1),
+    ) -> Callable[
+        [Callable[Concatenate[T, P], Awaitable[R]]],
+        Callable[Concatenate[T, P], Awaitable[R]],
+    ]:
+        return sliding_window_rate_limit(key="openid", limit=limit, window=window)
 
     @staticmethod
     def group_openid_rate_limit[T, **P, R](
-        func: Callable[Concatenate[T, P], Awaitable[R]],
-    ) -> Callable[Concatenate[T, P], Awaitable[R]]:
-        return sliding_window_rate_limit(
-            key="group_openid", limit=20, window=timedelta(minutes=1)
-        )(func)
+        *,
+        limit: int = 20,
+        window: timedelta = timedelta(minutes=1),
+    ) -> Callable[
+        [Callable[Concatenate[T, P], Awaitable[R]]],
+        Callable[Concatenate[T, P], Awaitable[R]],
+    ]:
+        return sliding_window_rate_limit(key="group_openid", limit=limit, window=window)
 
-    @user_openid_rate_limit
+    @user_openid_rate_limit(limit=20, window=timedelta(minutes=1))
     @QuotaPool.acquire
-    @proactive_message_rate_limit
+    @proactive_message_rate_limit(limit=10, window=timedelta(seconds=1))
     @sliding_window_rate_limit(limit=100, window=timedelta(seconds=1))
     async def send_raw_user_message(
         self: OiBot,
@@ -829,7 +843,7 @@ class SendMessageMixin:
 
         return await self.send_raw_user_message(openid=openid, **message)
 
-    @proactive_message_rate_limit
+    @proactive_message_rate_limit(limit=10, window=timedelta(seconds=1))
     @sliding_window_rate_limit(limit=50, window=timedelta(seconds=1))
     async def stream_user_message(
         self: OiBot,
@@ -863,9 +877,9 @@ class SendMessageMixin:
             ),
         )
 
-    @group_openid_rate_limit
+    @group_openid_rate_limit(limit=20, window=timedelta(minutes=1))
     @QuotaPool.acquire
-    @proactive_message_rate_limit
+    @proactive_message_rate_limit(limit=60, window=timedelta(minutes=1))
     @sliding_window_rate_limit(limit=100, window=timedelta(seconds=1))
     async def send_raw_group_message(
         self: OiBot,

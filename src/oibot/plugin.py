@@ -194,7 +194,7 @@ class QuotaPool:
                 (pool := self.pool[event.author.user_openid])[event.id] = {
                     "msg_id": event.id,
                     "expire": event.timestamp + timedelta(minutes=30),
-                    "msg_seq": iter(range(5)),
+                    "msg_seq": iter(range(4)),
                 }
 
             case "GROUP_AT_MESSAGE_CREATE" | "GROUP_MESSAGE_CREATE":

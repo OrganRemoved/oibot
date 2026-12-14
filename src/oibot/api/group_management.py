@@ -8,12 +8,18 @@ if TYPE_CHECKING:
     from oibot.bot import OiBot
 
 
+class BotPermissionItem(TypedDict):
+    permission: Literal["remove_member", "recall_others_message", "at_all_members"]
+    group_authorized: bool
+
+
 class BotState(TypedDict):
     member_openid: str
     joined_at: str
     allow_proactive_msg: bool
     recv_msg_setting: Literal["all", "only_mention", "mention_and_context"]
     member_role: Literal["member", "owner", "admin"]
+    admin_permissions: list[BotPermissionItem]
 
 
 class GroupInformation(TypedDict):
@@ -23,7 +29,25 @@ class GroupInformation(TypedDict):
     group_class_text: str
     group_tags: list[str]
     group_member_num: int
+    owner_openid: str
     union_group_openid: NotRequired[str]
+    owner_union_openid: NotRequired[str]
+
+
+class GroupAnnouncement(TypedDict):
+    content: str
+    publish_time: str
+    pinned: bool
+    publisher_openid: str
+    publisher_name: str
+    read_count: int
+    images: list[str]
+    type: Literal["announcement", "instruction"]
+
+
+class GroupAnnouncementListResponse(TypedDict):
+    announces: list[GroupAnnouncement]
+    next_cursor: str
 
 
 class GroupMember(TypedDict):
@@ -171,9 +195,23 @@ class UpdateGroupJoinApprovalStrategyWhitelistResponse(TypedDict):
 
 
 class GroupManagementMixin:
-    @sliding_window_rate_limit(limit=30, window=timedelta(minutes=1))
+    @sliding_window_rate_limit(limit=30, window=timedelta(seconds=1))
     async def get_group_info(self: OiBot, *, group_openid: str) -> GroupInformation:
         return await self(HTTPMethod.GET, f"/v2/groups/{group_openid}/info")
+
+    @sliding_window_rate_limit(limit=30, window=timedelta(seconds=1))
+    async def get_group_announces(
+        self: OiBot,
+        *,
+        group_openid: str,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> GroupAnnouncementListResponse:
+        return await self(
+            HTTPMethod.GET,
+            f"/v2/groups/{group_openid}/announces",
+            params=CompactDict(cursor=cursor, limit=limit),
+        )
 
     @sliding_window_rate_limit(limit=30, window=timedelta(minutes=1))
     async def get_group_bot_state(self: OiBot, *, group_openid: str) -> BotState:
